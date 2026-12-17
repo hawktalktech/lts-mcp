@@ -2320,6 +2320,9 @@ def _handle_tool_inner(
         else:
             filtered = problems
         items = []
+        evidence_repo = (
+            "lefttosolve2/open-math-agents" if domain == "physics" else "lefttosolve-bio/left-to-solve-biology"
+        )
         for p in filtered[:limit]:
             stmt = str(p.get("statement") or "")
             truncated = len(stmt) > 400
@@ -2341,9 +2344,21 @@ def _handle_tool_inner(
             for extra_key in ("status", "challenge", "difficulty"):
                 if extra_key in p:
                     entry[extra_key] = p[extra_key]
+            evidence_id = p.get("id")
+            if (
+                site == "https://lefttosolve.com" and isinstance(evidence_id, str)
+                and len(evidence_id) <= 300 and re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", evidence_id)
+            ):
+                search = urllib.parse.urlencode({"q": f'is:pr is:open in:title "{evidence_id}"'})
+                entry["open_evidence_prs_url"] = f"https://github.com/{evidence_repo}/pulls?{search}"
             items.append(entry)
         return {
             "domain": domain,
+            "pending_evidence_checked": False,
+            "pending_evidence_note": (
+                "Catalogue status does not check open evidence PRs. Review matching open PRs before starting; "
+                "a title search may miss work and is not clearance to claim or submit."
+            ),
             "total": count,
             "matched": len(filtered),
             "take": data.get("take"),

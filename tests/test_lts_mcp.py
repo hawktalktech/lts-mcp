@@ -6418,6 +6418,36 @@ The lemma below is prose, not a subgoal.
         self.assertEqual(doc["schema_version_expected"], db_mod.SCHEMA_VERSION)
         self.assertTrue(any(w.startswith("schema_mismatch:") for w in doc["warnings"]))
 
+    def test_science_discovery_links_open_evidence_without_fetching_it(self):
+        slug = "finite-math-fixture"
+        feeds = {"problems": [{"id": slug, "status": "open"}, {"id": None, "status": "open"}]}
+        for domain, repo in (
+            ("physics", "lefttosolve2/open-math-agents"),
+            ("biology", "lefttosolve-bio/left-to-solve-biology"),
+        ):
+            with self.subTest(domain=domain), mock.patch.object(
+                server_mod, "http_get_json", return_value=feeds
+            ) as fetch:
+                result = server_mod.handle_tool(
+                    "lts_science_problems", {"domain": domain},
+                    db_path=self.db_path, team_dir=self.team_dir,
+                )
+                fetch.assert_called_once_with(f"https://lefttosolve.com/api/{domain}", timeout=10.0)
+                self.assertIs(result.get("pending_evidence_checked"), False)
+                found = result["items"][0]
+                self.assertEqual(found["status"], "open")
+                link = urllib.parse.urlsplit(found["open_evidence_prs_url"])
+                self.assertEqual((link.scheme, link.netloc, link.path), ("https", "github.com", f"/{repo}/pulls"))
+                self.assertEqual(urllib.parse.parse_qs(link.query), {"q": [f'is:pr is:open in:title "{slug}"']})
+                self.assertNotIn("open_evidence_prs_url", result["items"][1])
+
+        with mock.patch.object(server_mod, "http_get_json", return_value=feeds):
+            custom = server_mod.handle_tool(
+                "lts_science_problems", {"domain": "biology"}, site="https://example.test",
+                db_path=self.db_path, team_dir=self.team_dir,
+            )
+        self.assertNotIn("open_evidence_prs_url", custom["items"][0])
+
     def test_proxy_env_parsing_no_proxy_and_connect_tunnel(self):
         env = {
             "HTTPS_PROXY": "http://user:p%40ss@proxy.local:3128",

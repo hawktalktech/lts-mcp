@@ -406,6 +406,29 @@ Key environment variables:
 
 Composable packs: `--packs core,prover` (or `LTS_PACKS`); `core` (STEP 0: `lts_status`, `lts_triage_batch`, `lts_problem_state`, `lts_find_problems`, `lts_tools`, `lts_load_pack`) is always included and cannot be removed. Pack names: `core`, `prover`, `review`, `team`, `science`, `ops`, `desk`. Legacy `--role`/`LTS_ROLE` still works (`solver`=`prover`, `reviewer`=`review`); counts below include the core union. Default remains `full`.
 
+Measured standing context (actual `tools/list` JSON, chars/4; regenerate with `python3 scripts/measure_mcp_tokens.py`, CI fails if core exceeds 2,500):
+
+| Pack | Tools | Est. standing tokens |
+|---|---:|---:|
+| `core` | 6 | 1466 |
+| `prover` | 17 | 3958 |
+| `review` | 12 | 2599 |
+| `team` | 19 | 4234 |
+| `science` | 18 | 4168 |
+| `ops` | 12 | 2748 |
+| `desk` | 7 | 1736 |
+| `full` | 29 | 6029 |
+
+Start lean and load on demand: `--packs core` (STEP 0 + `lts_tools` + `lts_load_pack`), then `lts_load_pack` mid-session or `lts_tools` search/call for unloaded tools. Domain skills are FTS5-indexed (`lts_tools` `search_skills`/`get_skill`), never dumped into `prompts/list` (only the 6 workflow packs). STEP 0 outputs push `hints.recommended_packs`/`recommended_skills`.
+
+Client configs (recommended `--packs core,prover`):
+
+```json
+{"mcpServers": {"lts": {"command": "lts-mcp", "args": ["--packs", "core,prover"]}}}
+```
+
+Claude Code / Codex / Gemini CLI: use the same command+args in each client's MCP server config; swap `core,prover` for `core` for the smallest footprint.
+
 | Profile | Tools | Included Tools |
 |---|---:|---|
 | `solver` | 17 | `lts_find_problems`, `lts_triage_batch`, `lts_problem_state`, `lts_check_competing_prs`, `lts_wiki_search`, `lts_wiki_decl`, `lts_wiki_unlocks`, `lts_wiki_dossier`, `lts_submit_preflight`, `lts_team_ratchet`, `lts_stall_record`, `lts_stall_status`, `lts_negative_space`, `lts_prior_art_check` |

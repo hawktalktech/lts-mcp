@@ -74,6 +74,9 @@ jobs:
       - name: Mypy type check
         run: mypy
 
+      - name: Core token budget
+        run: python3 scripts/measure_mcp_tokens.py
+
       - name: Skills source and bundled copies match
         run: diff -ru --exclude='__pycache__' skills src/lts_mcp/_skills
 

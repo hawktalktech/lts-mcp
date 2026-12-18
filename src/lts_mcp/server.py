@@ -44,6 +44,7 @@ from .db import (
     detect_degraded_desk,
     fetch_wiki_dossier,
     get_graveyard_info,
+    graveyard_count as get_graveyard_count,
     get_problem,
     get_solved_elsewhere,
     get_step0_cache,
@@ -1931,7 +1932,7 @@ def _handle_tool_inner(
             except sqlite3.Error:
                 schema_version = None
             total = conn.execute("SELECT COUNT(*) FROM problems").fetchone()[0]
-            graveyard_count = conn.execute("SELECT COUNT(*) FROM graveyard").fetchone()[0]
+            graveyard_count = get_graveyard_count(conn, site)
             meta = dict(conn.execute("SELECT key, value FROM meta").fetchall())
             out: dict[str, Any] = {
                 "version": __version__,
@@ -2158,7 +2159,7 @@ def _handle_tool_inner(
         )
         if "graveyard_count" not in res:
             with closing(connect(db_path)) as conn:
-                res["graveyard_count"] = conn.execute("SELECT COUNT(*) FROM graveyard").fetchone()[0]
+                res["graveyard_count"] = get_graveyard_count(conn, site)
         return res
 
     if name == "lts_find_problems":
@@ -2220,7 +2221,7 @@ def _handle_tool_inner(
         with closing(connect(db_path)) as conn:
             local = get_problem(conn, pid)
             solved_elsewhere_url = get_solved_elsewhere(conn, pid)
-            graveyard_info = get_graveyard_info(conn, pid)
+            graveyard_info = get_graveyard_info(conn, pid, site=site)
         live_item: dict[str, Any] | None = None
         live_status = "skipped"
         live_error: str | None = None
@@ -2513,7 +2514,7 @@ def _handle_tool_inner(
             for pid in pids:
                 local_by_pid[pid] = get_problem(conn, pid)
                 elsewhere_by_pid[pid] = get_solved_elsewhere(conn, pid)
-                graveyard_by_pid[pid] = get_graveyard_info(conn, pid)
+                graveyard_by_pid[pid] = get_graveyard_info(conn, pid, site=site)
 
             if verify_live:
                 for pid in pids:

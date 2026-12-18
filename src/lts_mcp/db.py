@@ -1187,6 +1187,51 @@ def cached_live_get_json(
     }
 
 
+_PUBLIC_DESK = "https://lefttosolve.com"
+_RETURNS_URL = f"{_PUBLIC_DESK}/api/research/returns"
+_RETURNS_CACHE_KEY = f"returns:{_RETURNS_URL}"
+_RETURN_REASONS = ("broken", "seems_false", "missing_lemma", "too_hard", "other")
+
+
+def _validate_public_returns(payload: Any) -> None:
+    if not isinstance(payload, dict) or payload.get("schema") != "lts.returns.v1":
+        raise ValueError("unexpected public returns schema")
+    limit, rows = payload.get("limit"), payload.get("rows")
+    if type(limit) is not int or not 0 < limit <= 100 or not isinstance(rows, list) or len(rows) > limit:
+        raise ValueError("invalid public returns limits")
+    seen = set()
+    for row in rows:
+        pid = row.get("problem_id") if isinstance(row, dict) else None
+        if not isinstance(pid, str) or not pid.strip() or pid in seen:
+            raise ValueError("invalid or repeated problem ID in public returns")
+        seen.add(pid)
+        values = [row.get(key) for key in ("total", *_RETURN_REASONS)]
+        if any(type(value) is not int or value < 0 for value in values) or values[0] != sum(values[1:]):
+            raise ValueError("public returns counts do not partition total")
+
+
+def _read_public_returns(conn: sqlite3.Connection) -> tuple[dict[str, Any], float] | None:
+    row = conn.execute(
+        "SELECT payload_json, fetched_at FROM live_endpoint_cache WHERE cache_key = ?",
+        (_RETURNS_CACHE_KEY,),
+    ).fetchone()
+    if row is None:
+        return None
+    try:
+        payload = json.loads(row["payload_json"])
+        _validate_public_returns(payload)
+        return payload, float(row["fetched_at"])
+    except (TypeError, ValueError):
+        return None
+
+
+def graveyard_count(conn: sqlite3.Connection, site: str) -> int:
+    if site.rstrip("/") == _PUBLIC_DESK:
+        snapshot = _read_public_returns(conn)
+        return len(snapshot[0]["rows"]) if snapshot is not None else 0
+    return int(conn.execute("SELECT COUNT(*) FROM graveyard").fetchone()[0])
+
+
 def _extract_graveyard_payload(doc: Any) -> dict[str, Any]:
     if isinstance(doc, list):
         return {"rows": doc}
@@ -1209,7 +1254,23 @@ def refresh_graveyard(
     force_refresh: bool = False,
     ttl_seconds: float = 60.0,
 ) -> dict[str, Any]:
-    """Fetch `/api/graveyard` best-effort (with ETag/TTL caching) and upsert sanitized counts into SQLite."""
+    """Fetch the bounded public returns snapshot or the legacy feed of a custom desk."""
+    if base_url.rstrip("/") == _PUBLIC_DESK:
+        snapshot = cached_live_get_json(
+            conn, _RETURNS_CACHE_KEY, _RETURNS_URL, ttl_seconds=ttl_seconds,
+            force_refresh=force_refresh, timeout=timeout, validate=_validate_public_returns,
+        )
+        counts = snapshot["data"]["rows"] if snapshot["data"] is not None else []
+        result = {
+            "ok": snapshot["status"] not in ("error", "stale_fallback"),
+            "graveyard_count": len(counts),
+            "cached": snapshot["cached"],
+            "stale": snapshot["stale"],
+            "fetched_at": snapshot["fetched_at"],
+        }
+        if snapshot["warning"]:
+            result["graveyard_error"] = snapshot["warning"]
+        return result
     url = f"{base_url.rstrip('/')}/api/graveyard"
     res = cached_live_get_json(
         conn,
@@ -1254,8 +1315,32 @@ def refresh_graveyard(
     }
 
 
-def get_graveyard_info(conn: sqlite3.Connection, problem_id: str) -> dict[str, Any] | None:
-    """Return graveyard handback counts and routing_hint for problem_id, or None if absent."""
+def get_graveyard_info(
+    conn: sqlite3.Connection, problem_id: str, *, site: str | None = None
+) -> dict[str, Any] | None:
+    """Return reported counts in scope, or None when their coverage is unknown."""
+    if site is not None and site.rstrip("/") == _PUBLIC_DESK:
+        snapshot = _read_public_returns(conn)
+        if snapshot is None:
+            return None
+        payload, fetched_at = snapshot
+        for row in payload["rows"]:
+            if row["problem_id"] == problem_id:
+                return {
+                    "problem_id": problem_id,
+                    "total_handbacks": row["total"],
+                    "seems_false": row["seems_false"],
+                    "does_not_compile": row["broken"],
+                    "missing_lemma": row["missing_lemma"],
+                    "too_hard": row["too_hard"],
+                    "other_reasons": row["other"],
+                    "source_url": _RETURNS_URL,
+                    "fetched_at": fetched_at,
+                    "coverage": "top_reported_returns_in_retained_history",
+                    "snapshot_limit": payload["limit"],
+                    "routing_hint": None,
+                }
+        return None
     row = conn.execute(
         """
         SELECT problem_id, total_handbacks, seems_false, does_not_compile,

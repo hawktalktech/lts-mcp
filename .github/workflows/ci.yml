@@ -108,19 +108,19 @@ jobs:
 
           lines = Path("/tmp/tools_out.jsonl").read_text(encoding="utf-8").strip().splitlines()
           tools = {t["name"] for t in json.loads(lines[-1])["result"]["tools"]}
-          assert len(tools) == 10, sorted(tools)
+          assert len(tools) == 11, sorted(tools)
           assert {"lts_status", "lts_sync", "lts_prior_art_refresh"} <= tools, sorted(tools)
 
           doctor = json.loads(Path("/tmp/lts-doctor.json").read_text(encoding="utf-8"))
           assert doctor["ok"] is True, doctor
           assert doctor["schema_ok"] is True, doctor
-          assert doctor["tool_count"] == 27, doctor["tool_count"]
+          assert doctor["tool_count"] == 28, doctor["tool_count"]
 
           skill_docs = sorted(Path("/tmp/lts-skills").glob("*/SKILL.md"))
           assert len(skill_docs) == 5, skill_docs
           skill_text = (Path("/tmp/lts-skills") / "lefttosolve" / "SKILL.md").read_text(
               encoding="utf-8"
           )
-          assert "All 27/27 MCP tools" in skill_text
+          assert "All 28/28 MCP tools" in skill_text
           print("wheel smoke test passed:", len(tools), "ops tools,", doctor["tool_count"], "full tools,", len(skill_docs), "skills")
           PY

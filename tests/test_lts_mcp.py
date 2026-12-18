@@ -303,7 +303,7 @@ class LtsMcpTests(unittest.TestCase):
         self.assertIn("lts-index", empty_payload.get("hint", ""))
         self.assertIn("lts_team_create_plan", names)
         self.assertIn("lts_team_ratchet", names)
-        self.assertEqual(len(TOOLS), 27)
+        self.assertEqual(len(TOOLS), 28)
         self.assertIn("lts_ci_snapshot", names)
         self.assertIn("lts_check_competing_prs", names)
         self.assertIn("lts_triage_batch", names)
@@ -4087,7 +4087,7 @@ The lemma below is prose, not a subgoal.
         self.assertEqual(len(ROLE_TOOLS["ops"]), 8)
 
         # Annotations on all 25 tools + untrusted-data description suffix on external tools
-        self.assertEqual(len(TOOLS), 27)
+        self.assertEqual(len(TOOLS), 28)
         read_only_expected = {
             "lts_status",
             "lts_find_problems",
@@ -5674,7 +5674,7 @@ The lemma below is prose, not a subgoal.
 
     def test_trust_boundary_annotations_untrusted_all_22_and_skeleton_cap(self):
         # All tools emit untrusted_content=True and carry _UNTRUSTED_HINT
-        self.assertEqual(len(TOOLS), 27)
+        self.assertEqual(len(TOOLS), 28)
         self.assertEqual(server_mod._UNTRUSTED_OUTPUT_TOOLS, server_mod.ALL_TOOL_NAMES)
 
         tools_by_name = {t["name"]: t for t in TOOLS}
@@ -6234,6 +6234,7 @@ The lemma below is prose, not a subgoal.
             "lts_wiki_dossier": {"problem_id": "Smoke.1"},
             "lts_review_next": {"include_live": False},
             "lts_ci_snapshot": {},
+            "lts_tools": {"action": "search", "query": "claim"},
         }
         self.assertEqual(set(tool_args), {tool["name"] for tool in TOOLS})
 

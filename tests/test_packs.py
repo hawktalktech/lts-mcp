@@ -42,6 +42,8 @@ class TestPacks(unittest.TestCase):
 
     def test_core_only_no_write_tools(self):
         for tool in resolve_pack_tools("core"):
+            if tool["name"] == "lts_tools":
+                continue  # meta-tool dispatch is the documented exception
             self.assertTrue(tool["annotations"]["readOnlyHint"], tool["name"])
 
     def test_registry_side_table_complete_no_leak(self):

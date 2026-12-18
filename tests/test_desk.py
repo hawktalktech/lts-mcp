@@ -159,7 +159,7 @@ class DeskTests(unittest.TestCase):
             return {tool["name"] for tool in resolve_role_tools(role)}
 
         self.assertNotIn("lts_desk_cycle", names("full"))
-        self.assertEqual(names("desk"), {"lts_desk_cycle"})
+        self.assertEqual(names("desk"), {"lts_desk_cycle", "lts_status", "lts_triage_batch", "lts_problem_state", "lts_find_problems"})
         self.assertIn("lts_triage_batch", names("solver,desk"))
         req = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
                "params": {"name": "lts_desk_cycle", "arguments": {"action": "status"}}}

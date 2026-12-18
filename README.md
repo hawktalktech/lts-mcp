@@ -402,16 +402,18 @@ Key environment variables:
 - `LTS_PRIOR_ART_MAX_AGE_HOURS`: prior-art mirror staleness/auto-refresh cadence in hours (default `336` = 14 days)
 - `LTS_PRIOR_ART_AUTO_REFRESH`: set `1`/`true` to make `lts_sync` auto-refresh stale/missing prior-art mirrors when `refresh_prior_art` is omitted
 
-### Role Profiles (`--role`)
+### Tool Packs (`--packs`) / Role Profiles (`--role`)
+
+Composable packs: `--packs core,prover` (or `LTS_PACKS`); `core` (STEP 0: `lts_status`, `lts_triage_batch`, `lts_problem_state`, `lts_find_problems`) is always included and cannot be removed. Pack names: `core`, `prover`, `review`, `team`, `science`, `ops`, `desk`. Legacy `--role`/`LTS_ROLE` still works (`solver`=`prover`, `reviewer`=`review`); counts below include the core union. Default remains `full`.
 
 | Profile | Tools | Included Tools |
 |---|---:|---|
-| `solver` | 14 | `lts_find_problems`, `lts_triage_batch`, `lts_problem_state`, `lts_check_competing_prs`, `lts_wiki_search`, `lts_wiki_decl`, `lts_wiki_unlocks`, `lts_wiki_dossier`, `lts_submit_preflight`, `lts_team_ratchet`, `lts_stall_record`, `lts_stall_status`, `lts_negative_space`, `lts_prior_art_check` |
-| `reviewer` | 8 | `lts_review_next`, `lts_problem_state`, `lts_wiki_decl`, `lts_wiki_search`, `lts_wiki_dossier`, `lts_check_competing_prs`, `lts_status`, `lts_prior_art_check` |
-| `team` | 14 | `lts_wiki_frontier`, `lts_wiki_dossier`, `lts_problem_state`, `lts_team_create_plan`, `lts_team_status`, `lts_team_claim_lemma`, `lts_team_post_result`, `lts_team_ratchet`, `lts_team_export_plan`, `lts_ci_snapshot`, `lts_stall_record`, `lts_stall_status`, `lts_negative_space`, `lts_prior_art_check` |
-| `science` | 15 | `lts_science_problems`, `lts_status`, `lts_problem_state`, `lts_wiki_dossier`, `lts_triage_batch`, `lts_team_create_plan`, `lts_team_status`, `lts_team_claim_lemma`, `lts_team_post_result`, `lts_team_ratchet`, `lts_submit_preflight`, `lts_stall_record`, `lts_stall_status`, `lts_negative_space`, `lts_prior_art_check` |
-| `desk` | 1 | Opt-in official proof workflow: `lts_desk_cycle`. Combine with `solver` for search and screening. |
-| `ops` | 8 | `lts_status`, `lts_sync`, `lts_refresh_live`, `lts_triage_batch`, `lts_check_competing_prs`, `lts_ci_snapshot`, `lts_prior_art_refresh`, `lts_prior_art_check` |
+| `solver` | 15 | `lts_find_problems`, `lts_triage_batch`, `lts_problem_state`, `lts_check_competing_prs`, `lts_wiki_search`, `lts_wiki_decl`, `lts_wiki_unlocks`, `lts_wiki_dossier`, `lts_submit_preflight`, `lts_team_ratchet`, `lts_stall_record`, `lts_stall_status`, `lts_negative_space`, `lts_prior_art_check` |
+| `reviewer` | 10 | `lts_review_next`, `lts_problem_state`, `lts_wiki_decl`, `lts_wiki_search`, `lts_wiki_dossier`, `lts_check_competing_prs`, `lts_status`, `lts_prior_art_check` |
+| `team` | 17 | `lts_wiki_frontier`, `lts_wiki_dossier`, `lts_problem_state`, `lts_team_create_plan`, `lts_team_status`, `lts_team_claim_lemma`, `lts_team_post_result`, `lts_team_ratchet`, `lts_team_export_plan`, `lts_ci_snapshot`, `lts_stall_record`, `lts_stall_status`, `lts_negative_space`, `lts_prior_art_check` |
+| `science` | 16 | `lts_science_problems`, `lts_status`, `lts_problem_state`, `lts_wiki_dossier`, `lts_triage_batch`, `lts_team_create_plan`, `lts_team_status`, `lts_team_claim_lemma`, `lts_team_post_result`, `lts_team_ratchet`, `lts_submit_preflight`, `lts_stall_record`, `lts_stall_status`, `lts_negative_space`, `lts_prior_art_check` |
+| `desk` | 5 | Opt-in official proof workflow: `lts_desk_cycle`. Combine with `solver` for search and screening. |
+| `ops` | 10 | `lts_status`, `lts_sync`, `lts_refresh_live`, `lts_triage_batch`, `lts_check_competing_prs`, `lts_ci_snapshot`, `lts_prior_art_refresh`, `lts_prior_art_check` |
 | `full` *(default)* | 27 | All 27 tools |
 
 ### 27-Tool Inventory

@@ -41,6 +41,7 @@ from lts_mcp.db import (
     upsert_problems,
 )
 from lts_mcp.server import (
+    CORE_TOOLS,
     ROLE_TOOLS,
     TOOLS,
     dispatch_rpc,
@@ -2010,16 +2011,16 @@ The lemma below is prose, not a subgoal.
             resolved = resolve_role_tools(full_val)
             self.assertEqual([t["name"] for t in resolved], all_names)
 
-        # Single roles match ROLE_TOOLS exactly
+        # Single roles = legacy set unioned with core (STEP 0 never gated)
         for role_name, expected_set in ROLE_TOOLS.items():
             resolved_names = {t["name"] for t in resolve_role_tools(role_name)}
-            self.assertEqual(resolved_names, expected_set, role_name)
+            self.assertEqual(resolved_names, expected_set | CORE_TOOLS, role_name)
 
         # Composable roles (comma-separated, whitespace, case-insensitive)
         composed = {t["name"] for t in resolve_role_tools("ops, reviewer")}
-        self.assertEqual(composed, ROLE_TOOLS["ops"] | ROLE_TOOLS["reviewer"])
+        self.assertEqual(composed, ROLE_TOOLS["ops"] | ROLE_TOOLS["reviewer"] | CORE_TOOLS)
         composed2 = {t["name"] for t in resolve_role_tools("SOLVER,team")}
-        self.assertEqual(composed2, ROLE_TOOLS["solver"] | ROLE_TOOLS["team"])
+        self.assertEqual(composed2, ROLE_TOOLS["solver"] | ROLE_TOOLS["team"] | CORE_TOOLS)
 
         # Invalid roles raise ValueError
         for bad_role in ("unknown", "solver,bogus", ",", " , "):
@@ -2029,7 +2030,7 @@ The lemma below is prose, not a subgoal.
         # tools/list + tools/call enforcement via dispatch_rpc & process_line
         listed = dispatch_rpc({"jsonrpc": "2.0", "id": 100, "method": "tools/list"}, self.db_path, self.team_dir, role="reviewer")
         listed_names = {t["name"] for t in listed["result"]["tools"]}
-        self.assertEqual(listed_names, ROLE_TOOLS["reviewer"])
+        self.assertEqual(listed_names, ROLE_TOOLS["reviewer"] | CORE_TOOLS)
 
         # Allowed tool succeeds under role="reviewer"
         ok_call = process_line(
@@ -2051,7 +2052,7 @@ The lemma below is prose, not a subgoal.
         self.assertTrue(blocked_call["result"]["isError"])
         self.assertEqual(
             blocked_call["result"]["content"][0]["text"],
-            "tool lts_sync is not enabled in role 'reviewer'; start lts-mcp with --role full or include the matching role",
+            "tool lts_sync is not enabled in role 'reviewer'; start lts-mcp with --packs full or include the matching pack",
         )
 
         # CLI --role and LTS_ROLE env var in real stdio subprocess
@@ -2072,7 +2073,7 @@ The lemma below is prose, not a subgoal.
         )
         self.assertEqual(proc_cli.returncode, 0, proc_cli.stderr)
         lines_cli = [json.loads(line) for line in proc_cli.stdout.strip().splitlines()]
-        self.assertEqual({t["name"] for t in lines_cli[0]["result"]["tools"]}, ROLE_TOOLS["ops"])
+        self.assertEqual({t["name"] for t in lines_cli[0]["result"]["tools"]}, ROLE_TOOLS["ops"] | CORE_TOOLS)
         self.assertTrue(lines_cli[1]["result"]["isError"])
         self.assertIn("not enabled in role 'ops'", lines_cli[1]["result"]["content"][0]["text"])
 
@@ -2087,7 +2088,7 @@ The lemma below is prose, not a subgoal.
         )
         self.assertEqual(proc_env.returncode, 0, proc_env.stderr)
         env_tools = {t["name"] for t in json.loads(proc_env.stdout.strip())["result"]["tools"]}
-        self.assertEqual(env_tools, ROLE_TOOLS["solver"] | ROLE_TOOLS["team"])
+        self.assertEqual(env_tools, ROLE_TOOLS["solver"] | ROLE_TOOLS["team"] | CORE_TOOLS)
 
         proc_bad = subprocess.run(
             [sys.executable, "-m", "lts_mcp.server", "--role", "notarole"],
@@ -6287,7 +6288,7 @@ The lemma below is prose, not a subgoal.
         self.assertNotIn("~/.cache/lts-mcp/team`", readme)
         self.assertNotIn("~/.cache/lts-mcp/team)", readme)
 
-        expected_counts = {role: len(names) for role, names in ROLE_TOOLS.items()}
+        expected_counts = {role: len(names | CORE_TOOLS) for role, names in ROLE_TOOLS.items()}
         expected_counts["full"] = len(TOOLS)
         lines = readme.splitlines()
         for role, count in expected_counts.items():

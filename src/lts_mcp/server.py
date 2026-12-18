@@ -622,32 +622,103 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
 }
 
 
+# --- Composable tool packs (PR1: registry + static filtering) ---
+# Core is STEP 0 and is always unioned in; it can never be removed.
+CORE_TOOLS: frozenset[str] = frozenset(
+    {"lts_status", "lts_triage_batch", "lts_problem_state", "lts_find_problems"}
+)
+PACK_TOOLS: dict[str, frozenset[str]] = {
+    "core": CORE_TOOLS,
+    "prover": ROLE_TOOLS["solver"],
+    "review": ROLE_TOOLS["reviewer"],
+    "team": ROLE_TOOLS["team"],
+    "science": ROLE_TOOLS["science"],
+    "ops": ROLE_TOOLS["ops"],
+    "desk": ROLE_TOOLS["desk"],
+}
+PACK_ALIASES: dict[str, str] = {"solver": "prover", "reviewer": "review"}
+
+# Side-table registry metadata (kept out of tool dicts so it never leaks
+# into tools/list): primary pack + search synonyms for the PR2 meta-tool.
+TOOL_PACKS: dict[str, dict[str, Any]] = {
+    "lts_status": {"pack": "core", "synonyms": ("health", "doctor", "version")},
+    "lts_triage_batch": {"pack": "core", "synonyms": ("step0", "triage", "next", "batch")},
+    "lts_problem_state": {"pack": "core", "synonyms": ("state", "claimed", "solved")},
+    "lts_find_problems": {"pack": "core", "synonyms": ("search", "find", "browse")},
+    "lts_sync": {"pack": "ops", "synonyms": ("index", "update", "refresh-index")},
+    "lts_refresh_live": {"pack": "ops", "synonyms": ("live", "refresh")},
+    "lts_submit_preflight": {"pack": "prover", "synonyms": ("preflight", "submit", "check")},
+    "lts_check_competing_prs": {"pack": "prover", "synonyms": ("competing", "duplicate", "prs")},
+    "lts_science_problems": {"pack": "science", "synonyms": ("science", "physics", "biology", "catalogue")},
+    "lts_team_create_plan": {"pack": "team", "synonyms": ("plan", "teamwork")},
+    "lts_team_status": {"pack": "team", "synonyms": ("team", "plan-status")},
+    "lts_team_claim_lemma": {"pack": "team", "synonyms": ("claim", "lemma", "lease")},
+    "lts_team_post_result": {"pack": "team", "synonyms": ("post", "result", "lemma-result")},
+    "lts_team_ratchet": {"pack": "team", "synonyms": ("ratchet", "progress")},
+    "lts_team_export_plan": {"pack": "team", "synonyms": ("export", "done")},
+    "lts_stall_record": {"pack": "prover", "synonyms": ("stall", "stuck", "failure")},
+    "lts_stall_status": {"pack": "prover", "synonyms": ("stuck", "stall", "plateau")},
+    "lts_negative_space": {"pack": "prover", "synonyms": ("dead-ends", "negative", "tried")},
+    "lts_prior_art_check": {"pack": "prover", "synonyms": ("prior-art", "solved-elsewhere", "known")},
+    "lts_prior_art_refresh": {"pack": "ops", "synonyms": ("prior-art", "refresh-mirrors")},
+    "lts_wiki_search": {"pack": "prover", "synonyms": ("wiki", "lemmas", "search-lemmas")},
+    "lts_wiki_decl": {"pack": "prover", "synonyms": ("declaration", "decl", "source")},
+    "lts_wiki_frontier": {"pack": "team", "synonyms": ("frontier", "leaves", "open-hypotheses")},
+    "lts_wiki_unlocks": {"pack": "prover", "synonyms": ("unlocks", "reuse")},
+    "lts_wiki_dossier": {"pack": "prover", "synonyms": ("dossier", "brief", "dead-ends")},
+    "lts_review_next": {"pack": "review", "synonyms": ("review", "queue", "next-review")},
+    "lts_ci_snapshot": {"pack": "ops", "synonyms": ("ci", "actions", "workflow")},
+    "lts_desk_cycle": {"pack": "desk", "synonyms": ("desk", "claim", "submit-batch")},
+}
+
+
+def _parse_pack_parts(spec: str, *, kind: str) -> list[str]:
+    parts = [p.strip() for p in spec.strip().lower().split(",") if p.strip()]
+    if not parts:
+        raise ValueError(f"unknown {kind}: {spec!r}")
+    resolved: list[str] = []
+    for part in parts:
+        canonical = PACK_ALIASES.get(part, part)
+        if canonical != "full" and canonical not in PACK_TOOLS:
+            valid = ", ".join(["full", *PACK_TOOLS.keys(), *PACK_ALIASES.keys()])
+            raise ValueError(f"unknown {kind} {part!r}; expected one of: {valid}")
+        if canonical not in resolved:
+            resolved.append(canonical)
+    return resolved
+
+
+def resolve_pack_tools(packs: str | None) -> list[dict[str, Any]]:
+    """Tools for comma-separated packs; core always unioned, 'full'/empty/None = all TOOLS."""
+    if packs is None:
+        return list(TOOLS)
+    if not isinstance(packs, str):
+        raise ValueError(f"invalid packs: {packs!r}")
+    if not packs.strip() or packs.strip().lower() == "full":
+        return list(TOOLS)
+    parts = _parse_pack_parts(packs, kind="pack")
+    if "full" in parts:
+        selected = list(TOOLS)
+    else:
+        allowed: set[str] = set(CORE_TOOLS)
+        for part in parts:
+            allowed.update(PACK_TOOLS[part])
+        selected = [tool for tool in TOOLS if tool["name"] in allowed]
+    if "desk" in parts:
+        selected.append(DESK_TOOL)
+    return selected
+
+
 def resolve_role_tools(role: str | None) -> list[dict[str, Any]]:
-    """Return the subset of TOOLS enabled for a role ('full'/empty/None or comma-separated roles)."""
+    """Legacy --role entry point; roles are aliases for pack sets (core always unioned)."""
     if role is None:
         return list(TOOLS)
     if not isinstance(role, str):
         raise ValueError(f"invalid role: {role!r}")
-    cleaned = role.strip().lower()
-    if not cleaned or cleaned == "full":
+    if not role.strip() or role.strip().lower() == "full":
         return list(TOOLS)
-    parts = [p.strip() for p in cleaned.split(",") if p.strip()]
-    if not parts:
-        raise ValueError(f"unknown role: {role!r}")
-    allowed: set[str] = set()
-    include_all = False
-    for part in parts:
-        if part == "full":
-            include_all = True
-            continue
-        if part not in ROLE_TOOLS:
-            valid = ", ".join(["full", *ROLE_TOOLS.keys()])
-            raise ValueError(f"unknown role {part!r}; expected one of: {valid}")
-        allowed.update(ROLE_TOOLS[part])
-    selected = list(TOOLS) if include_all else [tool for tool in TOOLS if tool["name"] in allowed]
-    if "desk" in parts:
-        selected.append(DESK_TOOL)
-    return selected
+    # Validate with role wording, then resolve as packs.
+    _parse_pack_parts(role, kind="role")
+    return resolve_pack_tools(role)
 
 
 def _require_str(args: dict[str, Any], key: str) -> str:
@@ -2840,7 +2911,7 @@ def dispatch_rpc(
                     "content": [
                         {
                             "type": "text",
-                            "text": f"tool {tool_name} is not enabled in role '{role}'; start lts-mcp with --role full or include the matching role",
+                            "text": f"tool {tool_name} is not enabled in role '{role}'; start lts-mcp with --packs full or include the matching pack",
                         }
                     ],
                 },
@@ -3130,6 +3201,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Comma-separated tool role profile (full, solver, reviewer, team, science, ops, desk; default: LTS_ROLE or 'full').",
     )
     ap.add_argument(
+        "--packs",
+        default=os.environ.get("LTS_PACKS") or None,
+        help="Comma-separated tool packs (core, prover, review, team, science, ops, desk; core always included; default: LTS_PACKS, else --role). Overrides --role when set.",
+    )
+    ap.add_argument(
         "--doctor",
         action="store_true",
         help="Print JSON diagnostics (SQLite/FTS5, DB status, verifiers, skills) and exit.",
@@ -3152,7 +3228,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = ap.parse_args(argv)
     if args.doctor:
-        report = run_doctor(role=args.role)
+        report = run_doctor(role=args.packs or args.role)
         sys.stdout.write(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
         sys.stdout.flush()
         return 0 if report["ok"] else 1
@@ -3167,11 +3243,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.update:
         return run_self_update()
+    effective = args.packs or args.role
     try:
-        resolve_role_tools(args.role)
+        (resolve_pack_tools if args.packs else resolve_role_tools)(effective)
     except ValueError as exc:
         ap.error(str(exc))
-    _serve_stdio(sys.stdin.buffer, sys.stdout.buffer, role=args.role)
+    _serve_stdio(sys.stdin.buffer, sys.stdout.buffer, role=effective)
     return 0
 
 

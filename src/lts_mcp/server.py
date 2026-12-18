@@ -44,7 +44,6 @@ from .db import (
     detect_degraded_desk,
     fetch_wiki_dossier,
     get_graveyard_info,
-    graveyard_count as get_graveyard_count,
     get_problem,
     get_solved_elsewhere,
     get_step0_cache,
@@ -62,6 +61,7 @@ from .db import (
     validate_repo,
     validate_search_problem_id,
 )
+from .db import graveyard_count as get_graveyard_count
 from .desk import Desk
 from .prior_art import (
     auto_refresh_mirrors,

@@ -1358,8 +1358,8 @@ The lemma below is prose, not a subgoal.
                 return {"count": 1, "reports": {"P.2": {"url": "https://example.org/paper", "at": "2026-12-10"}}}
             if url.endswith("/api/ledger"):
                 return {"latest_merge": "2026-12-15T18:00:00Z", "count": 42, "kinds": {"proof": 40, "disproof": 2}}
-            if url.endswith("/api/graveyard"):
-                return {"problems": []}
+            if url.endswith("/api/research/returns"):
+                return {"schema": "lts.returns.v1", "limit": 100, "rows": []}
             raise AssertionError(f"unexpected URL {url}")
 
         with mock.patch.object(db_mod, "http_get_json", side_effect=fake_fast_get):
@@ -4066,8 +4066,8 @@ The lemma below is prose, not a subgoal.
                 return {"reports": {}}
             if url.endswith("/api/ledger"):
                 return {"count": len(calls)}
-            if url.endswith("/api/graveyard"):
-                return {"problems": []}
+            if url.endswith("/api/research/returns"):
+                return {"schema": "lts.returns.v1", "limit": 100, "rows": []}
             raise AssertionError(url)
 
         with mock.patch.object(db_mod, "http_get_json", side_effect=fake_fast):
@@ -4554,12 +4554,13 @@ The lemma below is prose, not a subgoal.
                     },
                 ],
             )
-            conn.execute(
-                """
-                INSERT INTO graveyard(problem_id, total_handbacks, seems_false, does_not_compile, missing_lemma, other_reasons, updated_at)
-                VALUES ('Erdos.88', 5, 4, 1, 0, 0, '2026-01-01')
-                """
-            )
+            returns = {
+                "schema": "lts.returns.v1", "limit": 100,
+                "rows": [{"problem_id": "Erdos.88", "total": 5, "seems_false": 4,
+                          "broken": 1, "missing_lemma": 0, "too_hard": 0, "other": 0}],
+            }
+            with mock.patch.object(db_mod, "http_get_json_conditional", return_value=(returns, None, False)):
+                self.assertTrue(db_mod.refresh_graveyard(conn, base_url="https://lefttosolve.com")["ok"])
             conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('last_sync', ?)", (str(int(time.time())),))
             conn.commit()
 
@@ -4606,13 +4607,14 @@ The lemma below is prose, not a subgoal.
                     self.team_dir,
                 )["result"]["content"][0]["text"]
             )
-        self.assertEqual(ps["graveyard"]["routing_hint"], "counterexample_lane")
+        self.assertIsNone(ps["graveyard"]["routing_hint"])
+        self.assertEqual(ps["graveyard"]["seems_false"], 4)
         self.assertTrue(ps["truncated"])
         self.assertIsNotNone(ps["next_offset"])
         self.assertEqual(ps["total_bytes"], len(lean_text.encode("utf-8")))
         self.assertEqual(len(ps["sha256"]), 64)
 
-        # 3. lts_triage_batch attaches graveyard + routing_hint + optional check_upstream_fc
+        # 3. lts_triage_batch attaches historical returns without an automatic routing_hint
         def fake_gh_cond(url: str, etag: str | None = None, timeout: float = 15.0):
             if "formal-conjectures" in url:
                 return (
@@ -4639,7 +4641,8 @@ The lemma below is prose, not a subgoal.
                     self.team_dir,
                 )["result"]["content"][0]["text"]
             )
-        self.assertEqual(tb["items"][0]["routing_hint"], "counterexample_lane")
+        self.assertNotIn("routing_hint", tb["items"][0])
+        self.assertEqual(tb["items"][0]["graveyard"]["does_not_compile"], 1)
         self.assertEqual(tb["items"][0]["upstream_fc_prs"][0]["number"], 77)
         self.assertTrue(tb["upstream_fc_check"]["ok"])
 
@@ -5697,7 +5700,7 @@ The lemma below is prose, not a subgoal.
         self.assertTrue(r_s3["live_desk_stale"])
         self.assertEqual(r_s3["live_desk"]["solved_count"], 2000)
 
-        # 3. refresh_live wires /api/map, /api/solved-elsewhere, /api/graveyard through live_endpoint_cache + force=True
+        # 3. refresh_live wires /api/map, /api/solved-elsewhere, /api/research/returns through live_endpoint_cache + force=True
         live_etags: list[tuple[str, str | None]] = []
 
         def fake_live_cond(url: str, etag: str | None = None, timeout: float = 15.0):
@@ -5708,8 +5711,12 @@ The lemma below is prose, not a subgoal.
                 return {"live": {}, "solved": []}, '"m1"', False
             if url.endswith("/api/solved-elsewhere"):
                 return {"reports": {}}, '"se1"', False
-            if url.endswith("/api/graveyard"):
-                return {"problems": [{"problem_id": "G.1", "total_handbacks": 2}]}, '"g1"', False
+            if url.endswith("/api/research/returns"):
+                return {
+                    "schema": "lts.returns.v1", "limit": 100,
+                    "rows": [{"problem_id": "G.1", "total": 2, "broken": 0, "seems_false": 0,
+                              "missing_lemma": 0, "too_hard": 2, "other": 0}],
+                }, '"g1"', False
             if url.endswith("/api/ledger"):
                 return {"count": 1}, '"l1"', False
             raise AssertionError(url)
@@ -5733,7 +5740,7 @@ The lemma below is prose, not a subgoal.
         self.assertIn(("ledger", '"l1"'), live_etags)
         self.assertIn(("map", '"m1"'), live_etags)
         self.assertIn(("solved-elsewhere", '"se1"'), live_etags)
-        self.assertIn(("graveyard", '"g1"'), live_etags)
+        self.assertIn(("returns", '"g1"'), live_etags)
 
     def test_trust_boundary_annotations_untrusted_all_22_and_skeleton_cap(self):
         # All tools emit untrusted_content=True and carry _UNTRUSTED_HINT

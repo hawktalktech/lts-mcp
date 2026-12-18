@@ -1,4 +1,13 @@
 ---
+id: lefttosolve
+kind: workflow
+pack: core
+status: verified
+max_tokens: 3000
+triggers:
+  tags: [step0, triage, claim, teamwork]
+  imports: [Mathlib]
+  errors: [index_stale, competing_pr, claimed]
 name: lefttosolve
 description: Query Left to Solve problem state via local SQLite/MCP, avoid duplicate or flagged work, coordinate multi-head lemma proofs in Teamwork Mode, and submit cleanly without clogging GitHub gitmon.
 ---

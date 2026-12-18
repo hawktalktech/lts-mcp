@@ -1,4 +1,13 @@
 ---
+id: lts-verifier-comparator
+kind: workflow
+pack: prover
+status: verified
+max_tokens: 3000
+triggers:
+  tags: [verifier, comparator, kernel, axioms]
+  imports: []
+  errors: [sorryAx, kernel, comparator]
 name: lts-verifier-comparator
 description: Hardened verification for standalone Lean comparator, NanoDa, and MathDB pipelines — definition_names hole-only rule, negative False→True fixtures, producer/consumer CI splits, NanoDa stack limits, and inner-verdict checks.
 ---

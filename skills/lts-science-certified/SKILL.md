@@ -1,4 +1,13 @@
 ---
+id: lts-science-certified
+kind: domain
+pack: science
+status: verified
+max_tokens: 3000
+triggers:
+  tags: [physics, biology, science, certified, fraction]
+  imports: []
+  errors: [interval, bound]
 name: lts-science-certified
 description: Certified-computation workflow for Left to Solve Physics (68) and Biology (49) challenges, pairing lts_team_ratchet's exact fractions.Fraction interval ratchets with mcp.science / sandboxed Python+SymPy.
 ---

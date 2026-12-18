@@ -1,4 +1,13 @@
 ---
+id: lts-paper-and-pr-audit
+kind: workflow
+pack: review
+status: verified
+max_tokens: 3000
+triggers:
+  tags: [audit, pr, paper, fidelity, review]
+  imports: []
+  errors: [unfaithful, mismatch]
 name: lts-paper-and-pr-audit
 description: Whole-paper Lean-to-LaTeX fidelity audits, 3-reviewer open-problem checklists, config-vs-runtime operator discipline, PR base vs commit-delta review, ordered patch hunks, event-driven CI snapshots, and cross-platform test guards.
 ---

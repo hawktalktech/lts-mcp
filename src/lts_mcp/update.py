@@ -107,7 +107,7 @@ def compute_skills_tree_sha(skills_dir: Path | str | None = None) -> dict[str, A
     }
 
 
-def install_skills(dest_dir: Path | str, skills_dir: Path | str | None = None) -> dict[str, Any]:
+def install_skills(dest_dir: Path | str, skills_dir: Path | str | None = None, packs: str | None = None) -> dict[str, Any]:
     """Safely and atomically copy all */SKILL.md files into dest_dir."""
     try:
         raw_dest = str(dest_dir)
@@ -124,8 +124,21 @@ def install_skills(dest_dir: Path | str, skills_dir: Path | str | None = None) -
             raise FileNotFoundError("no skills directory found (neither repo skills/ nor bundled _skills/)")
 
         src_root = src_dir.resolve()
+        wanted_packs = None
+        if packs and packs.strip().lower() != "full":
+            wanted_packs = {x.strip().lower() for x in packs.split(",") if x.strip()} | {"core"}
+            wanted_packs = {{"solver": "prover", "reviewer": "review"}.get(x, x) for x in wanted_packs}
         candidates: list[tuple[Path, Path]] = []
         for entry in sorted(src_dir.glob("*/SKILL.md")):
+            if wanted_packs is not None:
+                head = entry.read_text(encoding="utf-8", errors="replace")[:2000]
+                pack = "core"
+                for line in head.splitlines():
+                    if line.startswith("pack:"):
+                        pack = line.split(":", 1)[1].strip().strip("'\"")
+                        break
+                if pack not in wanted_packs:
+                    continue
             if entry.is_symlink() or entry.parent.is_symlink():
                 raise ValueError(f"refusing symlink skill source: {entry}")
             if not entry.is_file():

@@ -1,4 +1,13 @@
 ---
+id: lts-lean-proof-hygiene
+kind: tactic
+pack: prover
+status: verified
+max_tokens: 3000
+triggers:
+  tags: [lean, tactic, omega, grind, vacuity, sorry]
+  imports: [Mathlib, Mathlib.Tactic]
+  errors: [sorry, unsolved goals, type mismatch]
 name: lts-lean-proof-hygiene
 description: Mode-aware Lean 4 proving discipline for Left to Solve (oma single-file/reductions vs comparator leaf-splitting), grind/omega/aesop tactics, Prove vs Refute lanes, mandatory vacuity probes, and continuation gates.
 ---

@@ -303,7 +303,7 @@ class LtsMcpTests(unittest.TestCase):
         self.assertIn("lts-index", empty_payload.get("hint", ""))
         self.assertIn("lts_team_create_plan", names)
         self.assertIn("lts_team_ratchet", names)
-        self.assertEqual(len(TOOLS), 28)
+        self.assertEqual(len(TOOLS), 29)
         self.assertIn("lts_ci_snapshot", names)
         self.assertIn("lts_check_competing_prs", names)
         self.assertIn("lts_triage_batch", names)
@@ -2052,7 +2052,7 @@ The lemma below is prose, not a subgoal.
         self.assertTrue(blocked_call["result"]["isError"])
         self.assertEqual(
             blocked_call["result"]["content"][0]["text"],
-            "tool lts_sync is not enabled in role 'reviewer'; start lts-mcp with --packs full or include the matching pack",
+            "tool lts_sync is not enabled; load its pack with lts_load_pack or call it via lts_tools",
         )
 
         # CLI --role and LTS_ROLE env var in real stdio subprocess
@@ -2075,7 +2075,7 @@ The lemma below is prose, not a subgoal.
         lines_cli = [json.loads(line) for line in proc_cli.stdout.strip().splitlines()]
         self.assertEqual({t["name"] for t in lines_cli[0]["result"]["tools"]}, ROLE_TOOLS["ops"] | CORE_TOOLS)
         self.assertTrue(lines_cli[1]["result"]["isError"])
-        self.assertIn("not enabled in role 'ops'", lines_cli[1]["result"]["content"][0]["text"])
+        self.assertIn("not enabled; load its pack", lines_cli[1]["result"]["content"][0]["text"])
 
         proc_env = subprocess.run(
             [sys.executable, "-m", "lts_mcp.server"],
@@ -4087,7 +4087,7 @@ The lemma below is prose, not a subgoal.
         self.assertEqual(len(ROLE_TOOLS["ops"]), 8)
 
         # Annotations on all 25 tools + untrusted-data description suffix on external tools
-        self.assertEqual(len(TOOLS), 28)
+        self.assertEqual(len(TOOLS), 29)
         read_only_expected = {
             "lts_status",
             "lts_find_problems",
@@ -4095,6 +4095,7 @@ The lemma below is prose, not a subgoal.
             "lts_submit_preflight",
             "lts_check_competing_prs",
             "lts_triage_batch",
+            "lts_load_pack",
             "lts_science_problems",
             "lts_team_status",
             "lts_team_export_plan",
@@ -5674,7 +5675,7 @@ The lemma below is prose, not a subgoal.
 
     def test_trust_boundary_annotations_untrusted_all_22_and_skeleton_cap(self):
         # All tools emit untrusted_content=True and carry _UNTRUSTED_HINT
-        self.assertEqual(len(TOOLS), 28)
+        self.assertEqual(len(TOOLS), 29)
         self.assertEqual(server_mod._UNTRUSTED_OUTPUT_TOOLS, server_mod.ALL_TOOL_NAMES)
 
         tools_by_name = {t["name"]: t for t in TOOLS}
@@ -6235,6 +6236,7 @@ The lemma below is prose, not a subgoal.
             "lts_review_next": {"include_live": False},
             "lts_ci_snapshot": {},
             "lts_tools": {"action": "search", "query": "claim"},
+            "lts_load_pack": {"packs": "prover"},
         }
         self.assertEqual(set(tool_args), {tool["name"] for tool in TOOLS})
 

@@ -1,8 +1,20 @@
-import json, os, subprocess, sys, unittest
+import json
+import subprocess
+import sys
+import unittest
 from pathlib import Path
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from lts_mcp.server import (ALL_TOOL_NAMES, CORE_TOOLS, PACK_TOOLS, ROLE_TOOLS,
-                            TOOL_PACKS, TOOLS, resolve_pack_tools, resolve_role_tools)
+from lts_mcp.server import (
+    ALL_TOOL_NAMES,
+    CORE_TOOLS,
+    PACK_TOOLS,
+    TOOL_PACKS,
+    TOOLS,
+    resolve_pack_tools,
+    resolve_role_tools,
+)
+
 
 def names(tools): return {t["name"] for t in tools}
 
@@ -38,10 +50,12 @@ class TestPacks(unittest.TestCase):
             self.assertIn(meta["pack"], PACK_TOOLS, name)
             self.assertTrue(meta["synonyms"], name)
         for tool in TOOLS:
-            self.assertNotIn("pack", tool); self.assertNotIn("synonyms", tool)
+            self.assertNotIn("pack", tool)
+            self.assertNotIn("synonyms", tool)
 
     def test_cli_packs_and_env(self):
-        root = str(Path(__file__).resolve().parents[1]); src = str(Path(root) / "src")
+        root = str(Path(__file__).resolve().parents[1])
+        src = str(Path(root) / "src")
         rpc = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}) + "\n"
         for argv, env in ((["--packs", "core"], {}), ([], {"LTS_PACKS": "core,ops"})):
             proc = subprocess.run([sys.executable, "-m", "lts_mcp.server", *argv], cwd=root,

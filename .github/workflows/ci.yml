@@ -108,7 +108,7 @@ jobs:
 
           lines = Path("/tmp/tools_out.jsonl").read_text(encoding="utf-8").strip().splitlines()
           tools = {t["name"] for t in json.loads(lines[-1])["result"]["tools"]}
-          assert len(tools) == 8, sorted(tools)
+          assert len(tools) == 10, sorted(tools)
           assert {"lts_status", "lts_sync", "lts_prior_art_refresh"} <= tools, sorted(tools)
 
           doctor = json.loads(Path("/tmp/lts-doctor.json").read_text(encoding="utf-8"))

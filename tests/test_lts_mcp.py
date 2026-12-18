@@ -4566,7 +4566,7 @@ The lemma below is prose, not a subgoal.
         # 1. lts_status reports degraded_desk=True on offline- lease + graveyard_count
         def fake_status_get(url: str, timeout: float = 10.0):
             if url.endswith("/api/stats"):
-                return {"deskOnline": True, "lease_id": "offline-123", "top": []}
+                return {"deskOnline": True, "liveAgents": 0, "lease_id": "offline-123", "top": []}
             if url.endswith("/api/ledger"):
                 return {"count": 1}
             raise AssertionError(url)

@@ -979,6 +979,15 @@ def validate_search_problem_id(problem_id: str) -> str:
     return cleaned
 
 
+def _validate_stats(doc: Any) -> None:
+    """Check fields guaranteed by /api/stats and retained by its slim cache."""
+    if not isinstance(doc, dict) or type(doc.get("deskOnline")) is not bool:
+        raise ValueError("invalid /api/stats response: expected boolean deskOnline")
+    agents = doc.get("liveAgents")
+    if type(agents) is not int or agents < 0:
+        raise ValueError("invalid /api/stats response: expected a non-negative integer liveAgents")
+
+
 def _slim_stats_payload(raw: Any) -> Any:
     """Strip the huge `solved` array and unused bloat from `/api/stats` before caching."""
     if not isinstance(raw, dict):
@@ -1806,6 +1815,7 @@ def sync_corpus(
                 f"stats:{site}",
                 f"{site}/api/stats",
                 ttl_seconds=60.0,
+                validate=_validate_stats,
                 transform=_slim_stats_payload,
             )
             raw_stats = stats_res.get("data")
@@ -1950,6 +1960,11 @@ def sync_corpus(
             "live_agents": stats.get("liveAgents"),
             "synced_at": now,
         }
+        if stats_res.get("stale"):
+            out["desk_stats_stale"] = True
+            out["desk_stats_warning"] = stats_res.get("warning")
+        elif stats_res.get("status") == "error":
+            out["desk_stats_error"] = stats_res.get("warning")
         if review_errors:
             out["review_errors"] = review_errors
         if include_fast_refresh:

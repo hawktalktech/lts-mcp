@@ -540,9 +540,17 @@ class LtsMcpTests(unittest.TestCase):
 
     def test_status_distinguishes_review_coverage_from_a_fresh_problem_index(self):
         def step(now, responses, expected, last_success, *, include_reviews=True):
-            with mock.patch.object(db_mod, "cached_live_get_json", return_value={"data": {}}), mock.patch.object(
+            def conditional(url, **kwargs):
+                if url.endswith("/api/stats"):
+                    return {}, None, False
+                response = responses.pop(0)
+                if isinstance(response, Exception):
+                    raise response
+                return response
+
+            with mock.patch.object(
                 db_mod, "http_get_json", return_value={"items": [{"id": "P.1", "title": "One"}], "total": 1}
-            ), mock.patch.object(db_mod, "http_get_json_conditional", side_effect=responses), mock.patch.object(
+            ), mock.patch.object(db_mod, "http_get_json_conditional", conditional), mock.patch.object(
                 db_mod.time, "time", return_value=now
             ):
                 sync_corpus(db_path=self.db_path, max_pages=1, include_reviews=include_reviews)
@@ -874,6 +882,65 @@ The lemma below is prose, not a subgoal.
         self.assertEqual(len(out_lines), 2)
         self.assertEqual(out_lines[0]["error"]["code"], -32700)
         self.assertEqual(out_lines[1], {"jsonrpc": "2.0", "id": 99, "result": {}})
+
+    def test_interrupted_review_sync_does_not_publish_unreviewed_rows(self):
+        def conditional(url, **kwargs):
+            if url.endswith("/api/stats"):
+                return {}, None, False
+            if url.endswith("community_review.json"):
+                raise KeyboardInterrupt
+            return {"flagged": {"P.1": "check"}}, "a", False
+
+        with mock.patch.object(db_mod, "http_get_json", return_value={"items": [{"id": "P.1"}]}), mock.patch.object(
+            db_mod, "http_get_json_conditional", conditional
+        ), self.assertRaises(KeyboardInterrupt):
+            sync_corpus(db_path=self.db_path, max_pages=1)
+        with closing(connect(self.db_path)) as conn:
+            self.assertIsNone(get_problem(conn, "P.1"))
+
+    def test_unchanged_reviews_apply_to_later_pages_and_mixed_refresh(self):
+        with closing(connect(self.db_path)) as conn:
+            conn.execute("INSERT INTO meta VALUES ('etag_open_review', 'legacy')")
+            conn.commit()
+
+        def get(url, **kwargs):
+            if url.endswith("/api/stats"):
+                return {"deskOnline": True, "liveAgents": 0}
+            return {"items": [{"id": "P." + url.split("offset=")[1]}], "total": 3}
+
+        old = {"flagged": {"P.1": "check"}, "known": {"P.2": "known"}}
+        community = {"confirmed": {"P.1": {}, "P.2": {}}}
+        seen = []
+        pages = iter([(old, "a", False), (community, "b", False),
+                      (None, "a", True), (None, "b", True),
+                      ({"known": old["known"]}, "c", False), (None, "b", True)])
+
+        def conditional(url, etag=None, **kwargs):
+            if url.endswith("/api/stats"):
+                return get(url), None, False
+            seen.append(etag)
+            return next(pages)
+
+        with mock.patch.object(db_mod, "http_get_json", get), mock.patch.object(
+            db_mod, "http_get_json_conditional", conditional
+        ):
+            def sync(offset):
+                return sync_corpus(db_path=self.db_path, max_pages=1, page_size=1, offset=offset)
+
+            sync(0)
+            self.assertTrue(sync(1)["reviews_not_modified"])
+            with closing(connect(self.db_path)) as conn:
+                self.assertTrue(get_problem(conn, "P.1")["flagged"])
+                self.assertTrue(get_problem(conn, "P.1")["confirmed"])
+            result = sync(2)
+            self.assertTrue(result["reviews_synced"])
+            self.assertFalse(result["reviews_not_modified"])
+            self.assertEqual(result["review_counts"], {"flagged": 0, "known": 1, "confirmed": 2})
+            with closing(connect(self.db_path)) as conn:
+                self.assertFalse(get_problem(conn, "P.1")["flagged"])
+                self.assertTrue(get_problem(conn, "P.2")["known"])
+                self.assertTrue(get_problem(conn, "P.2")["confirmed"])
+            self.assertEqual(seen, [None, None, "a", "b", "a", "b"])
 
     def test_sync_etag_304_and_parallel_pages(self):
         seen_etags: list[tuple[str, str | None]] = []

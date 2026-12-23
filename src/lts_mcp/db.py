@@ -748,6 +748,18 @@ def _collect_review_maps(
     return flagged, known, confirmed
 
 
+def _validate_review_doc(doc: Any) -> None:
+    if not isinstance(doc, dict) or any(
+        key in doc and not isinstance(doc[key], dict) for key in ("flagged", "known", "confirmed")
+    ):
+        raise ValueError("invalid review maps")
+
+
+def _compact_review_doc(doc: dict[str, Any]) -> dict[str, Any]:
+    flagged, known, confirmed = _collect_review_maps(doc)
+    return {"flagged": flagged, "known": known, "confirmed": dict.fromkeys(confirmed, True)}
+
+
 def apply_review_maps(
     conn: sqlite3.Connection,
     open_review: dict[str, Any] | None = None,
@@ -1024,6 +1036,7 @@ def cached_live_get_json(
     url: str,
     *,
     ttl_seconds: float = 60.0,
+    commit: bool = True,
     force_refresh: bool = False,
     max_bytes: int = DEFAULT_LIVE_JSON_MAX_BYTES,
     timeout: float = 15.0,
@@ -1094,7 +1107,8 @@ def cached_live_get_json(
                     "UPDATE live_endpoint_cache SET fetched_at = ? WHERE cache_key = ?",
                     (now, cache_key),
                 )
-                conn.commit()
+                if commit:
+                    conn.commit()
                 return {
                     "data": cached_data,
                     "cached": True,
@@ -1175,7 +1189,8 @@ def cached_live_get_json(
         """,
         (cache_key, stored_etag, serialized, now),
     )
-    conn.commit()
+    if commit:
+        conn.commit()
     return {
         "data": stored_data,
         "cached": False,
@@ -1945,61 +1960,31 @@ def sync_corpus(
             ]
 
             if include_reviews:
-                existing_meta_map = dict(conn.execute("SELECT key, value FROM meta").fetchall())
-                open_rev: dict[str, Any] = {}
-                comm_rev: dict[str, Any] = {}
-                open_state = "err"  # "ok" | "304" | "err"
-                comm_state = "err"
-                new_etags: dict[str, str] = {}
-                for name, target, etag_key in (
-                    ("open_review.json", "open", "etag_open_review"),
-                    ("community_review.json", "comm", "etag_community_review"),
-                ):
+                # A 304 describes the review source, not coverage of newly inserted rows.
+                # Only revalidate ETags backed by a replayable snapshot for this repository.
+                # Defer cache commits so new rows and their flags become visible together.
+                docs = []
+                unchanged = True
+                for name in ("open_review.json", "community_review.json"):
                     url = f"https://raw.githubusercontent.com/{repo}/main/content/{name}"
-                    try:
-                        doc, etag, not_mod = http_get_json_conditional(url, etag=existing_meta_map.get(etag_key))
-                        if not_mod:
-                            if target == "open":
-                                open_state = "304"
-                            else:
-                                comm_state = "304"
-                            continue
-                        if not isinstance(doc, dict):
-                            raise ValueError(f"invalid JSON object in {name}")
-                        if etag:
-                            new_etags[etag_key] = etag
-                        if target == "open":
-                            open_rev = doc
-                            open_state = "ok"
-                        else:
-                            comm_rev = doc
-                            comm_state = "ok"
-                    except (urllib.error.URLError, ValueError, OSError) as exc:
-                        if isinstance(exc, urllib.error.HTTPError):
-                            exc.close()
-                        review_errors.append(f"{name}: {exc}")
-
-                if open_state == "304" and comm_state == "304":
-                    reviews_synced = True
-                    reviews_not_modified = True
-                elif open_state == "ok" and comm_state == "ok":
-                    review_counts = apply_review_maps(conn, open_rev, comm_rev, reset_existing=True)
-                    reviews_synced = True
-                    meta_rows.append(("review_counts_json", json.dumps(review_counts)))
-                    for k, v in new_etags.items():
-                        meta_rows.append((k, v))
-                elif open_state == "ok" or comm_state == "ok":
-                    # Preserve existing review flags from any 304/failed source instead of wiping them.
-                    apply_review_maps(
-                        conn,
-                        open_rev if open_state == "ok" else None,
-                        comm_rev if comm_state == "ok" else None,
-                        reset_existing=False,
+                    result = cached_live_get_json(
+                        conn, f"reviews:{url}", url, force_refresh=True, timeout=20.0, commit=False,
+                        validate=_validate_review_doc, transform=_compact_review_doc,
                     )
-                    if open_state in ("ok", "304") and comm_state in ("ok", "304"):
-                        reviews_synced = True
-                    for k, v in new_etags.items():
-                        meta_rows.append((k, v))
+                    docs.append(result["data"])
+                    if result["status"] != "not_modified":
+                        unchanged = False
+                    if result["status"] in ("error", "stale_fallback"):
+                        review_errors.append(f"{name}: {result['warning']}")
+
+                reviews_synced = not review_errors
+                reviews_not_modified = unchanged
+                if reviews_synced:
+                    review_counts = apply_review_maps(conn, docs[0], docs[1])
+                    meta_rows.append(("review_counts_json", json.dumps(review_counts)))
+                else:
+                    # Keep previous flags when either source could not be refreshed.
+                    apply_review_maps(conn, docs[0], docs[1], reset_existing=False)
 
                 meta_rows.append(("review_sync_last_attempt", str(now)))
                 meta_rows.append(("review_sync_last_attempt_ok", "1" if reviews_synced else "0"))

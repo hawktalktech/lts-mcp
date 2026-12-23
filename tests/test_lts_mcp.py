@@ -6245,7 +6245,7 @@ The lemma below is prose, not a subgoal.
             with mock.patch.object(update_mod, "__file__", str(fake_update)):
                 fb_dir, fb_source = update_mod.locate_skills_dir()
             self.assertEqual(fb_source, "bundled")
-            self.assertEqual(fb_dir, fake_update.parent / "_skills")
+            self.assertEqual(fb_dir, fake_update.resolve().parent / "_skills")
 
     def test_cli_install_skills_and_traversal_guards(self):
         dest_dir = Path(self.tmp.name) / "agent_skills" / "nested"

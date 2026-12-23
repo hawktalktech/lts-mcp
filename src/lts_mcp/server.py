@@ -2534,7 +2534,7 @@ def _handle_tool_inner(
                             f"{site}/api/problems/{urllib.parse.quote(pid, safe='')}",
                             timeout=10.0,
                         )
-                        if isinstance(live_data, dict):
+                        if isinstance(live_data, dict) and live_data.get("id") == pid:
                             live_by_pid[pid] = live_data
                             live_status_by_pid[pid] = "ok"
                         else:

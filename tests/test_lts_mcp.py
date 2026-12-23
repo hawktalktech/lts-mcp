@@ -3291,6 +3291,39 @@ The lemma below is prose, not a subgoal.
         for role_name in ("reviewer", "team"):
             self.assertNotIn("lts_triage_batch", ROLE_TOOLS[role_name])
 
+    def test_triage_batch_checks_live_problem_identity(self):
+        pids = ["Example.1", "Example.2", "Example.3", "Example.4"]
+        with closing(connect(self.db_path)) as conn:
+            upsert_problems(conn, [{"id": pid, "kind": "open"} for pid in pids])
+            conn.execute("INSERT INTO meta(key, value) VALUES('last_sync', ?)", (str(int(time.time())),))
+            conn.commit()
+
+        def fetch(url, **kwargs):
+            if "/api/problems/" in url:
+                return {
+                    "Example.1": {},
+                    "Example.2": {"id": "Example.3", "solved": False},
+                    "Example.3": {"id": "Example.3", "solved": False},
+                    "Example.4": {"id": "Example.4", "solved": True},
+                }[url.rsplit("/", 1)[-1]]
+            return {"total_count": 0, "items": [], "incomplete_results": False}
+
+        with mock.patch.object(server_mod, "http_get_json", side_effect=fetch):
+            result = server_mod.handle_tool(
+                "lts_triage_batch", {"problem_ids": pids, "verify_live": True},
+                db_path=self.db_path, team_dir=self.team_dir,
+            )
+        self.assertTrue(result["pr_check_ok"])
+        missing, wrong, available, solved = result["items"]
+        for item in (missing, wrong):
+            self.assertEqual(item["live_status"], "error")
+            self.assertIn("live_check_failed", item["blocked_reasons"])
+            self.assertFalse(item["safe_to_attempt"])
+            self.assertFalse(item["claimable"])
+        self.assertEqual(available["live_status"], "ok")
+        self.assertTrue(available["safe_to_attempt"])
+        self.assertIn("solved", solved["blocked_reasons"])
+
     def test_triage_batch_stale_index_gate_and_verify_live(self):
         with closing(connect(self.db_path)) as conn:
             upsert_problems(

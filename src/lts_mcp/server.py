@@ -1268,6 +1268,19 @@ def _prior_art_blocks(prior_art: dict[str, Any] | None) -> bool:
     )
 
 
+def _complete_title_search(data: dict[str, Any]) -> bool:
+    """Count only usable search hits, including when replaying a cached page."""
+    items, total = data.get("items"), data.get("total_count")
+    return (
+        isinstance(items, list)
+        and type(total) is int
+        and total == len(items)
+        and data.get("incomplete_results", False) is False
+        and all(isinstance(item, dict) and isinstance(item.get("title"), str)
+                and item["title"].strip() for item in items)
+    )
+
+
 def _normalize_pr_items(data: dict[str, Any]) -> list[dict[str, Any]]:
     raw_items = data.get("items") or []
     prs: list[dict[str, Any]] = []
@@ -2448,13 +2461,11 @@ def _handle_tool_inner(
         data = res["data"]
         if inspect_files:
             return pr_files.inspect_candidates(repo, pid, data, extra)
-        raw_items = data.get("items")
-        items_len = len(raw_items) if isinstance(raw_items, list) else 0
         competing_prs = _matching_prs(_normalize_pr_items(data), pid)
         raw_total = data.get("total_count")
-        total_count = raw_total if isinstance(raw_total, int) else items_len
+        total_count = raw_total if type(raw_total) is int else 0
         incomplete = bool(data.get("incomplete_results", False))
-        verified = bool(not incomplete and total_count <= items_len)
+        verified = _complete_title_search(data)
         out = {
             "ok": True,
             "verified": verified,
@@ -2566,11 +2577,7 @@ def _handle_tool_inner(
                             unverified_reason_by_pid[pid] = batch_res["reason"]
                     else:
                         data = batch_res["data"]
-                        raw_items = data.get("items")
-                        items_len = len(raw_items) if isinstance(raw_items, list) else 0
-                        incomplete = bool(data.get("incomplete_results", False))
-                        total_count = _safe_int_field(data.get("total_count"))
-                        overflow = incomplete or total_count > items_len
+                        overflow = not _complete_title_search(data)
                         if len(pids) > 1 and overflow:
                             for pid, term in searchable:
                                 sub_res = _search_github_prs(conn, repo, f'"{term}"', per_page=100, ttl_seconds=20)
@@ -2580,13 +2587,9 @@ def _handle_tool_inner(
                                         pr_check_error = sub_res["error"]
                                     continue
                                 sub_data = sub_res["data"]
-                                sub_raw = sub_data.get("items")
-                                sub_len = len(sub_raw) if isinstance(sub_raw, list) else 0
-                                sub_incomplete = bool(sub_data.get("incomplete_results", False))
-                                sub_total = _safe_int_field(sub_data.get("total_count"))
                                 sub_prs = _normalize_pr_items(sub_data)
                                 prs_by_pid[pid] = _matching_prs(sub_prs, pid)
-                                if sub_incomplete or sub_total > sub_len:
+                                if not _complete_title_search(sub_data):
                                     unverified_reason_by_pid[pid] = "step0_unverified_incomplete"
                                     if pr_check_error is None:
                                         pr_check_error = f"GitHub search results incomplete or truncated for {pid}"

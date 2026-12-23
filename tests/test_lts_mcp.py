@@ -1027,6 +1027,47 @@ The lemma below is prose, not a subgoal.
         self.assertEqual([pr["number"] for pr in single["competing_prs"]], [3])
         self.assertEqual(single["competing_prs"], batch["items"][0]["competing_prs"])
 
+    def test_malformed_title_search_never_clears_step0(self):
+        pid = "Erdos.101"
+        with closing(connect(self.db_path)) as conn:
+            upsert_problems(conn, [{"id": pid, "title": "Clean", "kind": "open", "source": "Erdos"}])
+            conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('last_sync', ?)", (str(int(time.time())),))
+            conn.commit()
+
+        hit = {"number": 1, "title": pid}
+        empty = {"total_count": 0, "items": []}
+        cases = [
+            {}, {"items": []}, {"total_count": 0, "items": "bad"},
+            {"total_count": False, "items": []}, {"total_count": -1, "items": []},
+            {"total_count": 1, "items": [None]}, {"total_count": 1, "items": [{}]},
+            {"total_count": 1, "items": [{"number": 1, "title": " "}]},
+            {"total_count": 0, "items": [hit]}, {**empty, "incomplete_results": None},
+        ]
+        controls = [(empty, True, True), ({"total_count": 1, "items": [hit]}, True, False)]
+        for data, verified, clear in [(case, False, False) for case in cases] + controls:
+            with self.subTest(data=data), mock.patch.object(server_mod, "http_get_json", return_value=data) as get:
+                with closing(connect(self.db_path)) as conn:
+                    conn.execute("DELETE FROM step0_pr_cache")
+                    conn.commit()
+                single = server_mod._handle_tool_inner("lts_check_competing_prs", {"problem_id": pid},
+                                                       self.db_path, self.team_dir)
+                batch = server_mod._handle_tool_inner("lts_triage_batch", {"problem_ids": [pid]},
+                                                      self.db_path, self.team_dir)
+                self.assertEqual(get.call_count, 1)  # Batch reuses the cached response.
+                self.assertEqual(single["verified"], verified)
+                self.assertEqual(single["has_competing_pr"], not clear)
+                self.assertEqual(batch["pr_check_ok"], verified)
+                self.assertEqual(batch["items"][0]["safe_to_attempt"], clear)
+
+    def test_incomplete_batch_checks_each_retry_independently(self):
+        pages = [{"items": [], "total_count": 101}, {}, {"items": [], "total_count": 0}]
+        with mock.patch.object(server_mod, "http_get_json", side_effect=pages):
+            result = server_mod._handle_tool_inner("lts_triage_batch", {"problem_ids": ["Test.A", "Test.B"]},
+                                                   self.db_path, self.team_dir)
+        self.assertFalse(result["pr_check_ok"])
+        self.assertIn("step0_unverified_incomplete", result["items"][0]["blocked_reasons"])
+        self.assertNotIn("step0_unverified_incomplete", result["items"][1]["blocked_reasons"])
+
     def test_fuzzy_hits_do_not_hide_incomplete_search(self):
         for count in (1, 20):
             pid = f"P.R1.H{count}"

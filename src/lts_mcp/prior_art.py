@@ -356,9 +356,22 @@ def refresh_mirrors(
         except Exception as exc:  # network/parse: keep stale, report
             errors[source] = f"{type(exc).__name__}: {exc}"[:200]
 
+    def solved_elsewhere() -> list[dict[str, Any]]:
+        doc = json.loads(fetch(LTS_SOLVED_ELSEWHERE_URL))
+        if not isinstance(doc, dict) or not isinstance(doc.get("reports"), dict):
+            raise ValueError("expected a reports object")
+        return parse_solved_elsewhere(doc)
+
+    def open_review() -> list[dict[str, Any]]:
+        from .db import _validate_review_doc
+
+        doc = json.loads(fetch(LTS_OPEN_REVIEW_URL))
+        _validate_review_doc(doc)
+        return parse_open_review(doc)
+
     attempt("erdosproblems", lambda: parse_erdos_yaml(fetch(ERDOS_YAML_URL)))
-    attempt("lts-solved-elsewhere", lambda: parse_solved_elsewhere(json.loads(fetch(LTS_SOLVED_ELSEWHERE_URL))))
-    attempt("lts-open-review", lambda: parse_open_review(json.loads(fetch(LTS_OPEN_REVIEW_URL))))
+    attempt("lts-solved-elsewhere", solved_elsewhere)
+    attempt("lts-open-review", open_review)
 
     fc_root = fc_dir or (Path(os.environ["LTS_FC_DIR"]) if os.environ.get("LTS_FC_DIR") else None)
     if fc_root is not None and Path(fc_root).is_dir():
@@ -380,7 +393,8 @@ def refresh_mirrors(
     all_records = [rec for records in by_source.values() for rec in records]
     payload = {
         "records": all_records,
-        "refreshed_at": int(time.time()),
+        # A partial refresh must not defer retries for previously stale sources.
+        "refreshed_at": old.get("refreshed_at") if errors else int(time.time()),
         "sources": {s: len(r) for s, r in sorted(by_source.items())},
     }
     _atomic_write_text(_mirror_path(mirror_dir), json.dumps(payload, ensure_ascii=False) + "\n")

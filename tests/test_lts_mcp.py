@@ -898,6 +898,48 @@ The lemma below is prose, not a subgoal.
         with closing(connect(self.db_path)) as conn:
             self.assertIsNone(get_problem(conn, "P.1"))
 
+    def test_unrelated_review_object_preserves_snapshot_and_etag(self):
+        seen = []
+        replies = iter([
+            ({"flagged": {"P.1": "check", "P.2": "check"}}, "a", False),
+            ({"message": "unavailable"}, "b", False),
+            (None, "a", True),
+            ({"flagged": {}}, "c", False),
+        ])
+
+        def conditional(url, etag=None, **kwargs):
+            if url.endswith("/api/stats"):
+                return {"deskOnline": True, "liveAgents": 0}, None, False
+            if url.endswith("community_review.json"):
+                return {}, None, False
+            seen.append(etag)
+            return next(replies)
+
+        with mock.patch.object(db_mod, "http_get_json_conditional", conditional), mock.patch.object(
+            db_mod, "http_get_json"
+        ) as get:
+            def sync(pid):
+                get.return_value = {"items": [{"id": pid, "solved": True}]}
+                return sync_corpus(db_path=self.db_path, max_pages=1)
+
+            self.assertTrue(sync("P.1")["reviews_synced"])
+            failed = sync("P.2")
+            self.assertFalse(failed["reviews_synced"])
+            self.assertIn("open_review.json", failed["review_errors"][0])
+            with closing(connect(self.db_path)) as conn:
+                self.assertTrue(get_problem(conn, "P.1")["flagged"])
+                self.assertTrue(get_problem(conn, "P.2")["flagged"])
+            revalidated = sync("P.2")
+            self.assertTrue(revalidated["reviews_synced"])
+            self.assertEqual(revalidated["review_counts"]["flagged"], 2)
+            cleared = sync("P.2")
+            self.assertTrue(cleared["reviews_synced"])
+            self.assertEqual(cleared["review_counts"]["flagged"], 0)
+            self.assertEqual(seen, [None, "a", "a", "a"])
+            with closing(connect(self.db_path)) as conn:
+                self.assertFalse(get_problem(conn, "P.1")["flagged"])
+                self.assertFalse(get_problem(conn, "P.2")["flagged"])
+
     def test_unchanged_reviews_apply_to_later_pages_and_mixed_refresh(self):
         with closing(connect(self.db_path)) as conn:
             conn.execute("INSERT INTO meta VALUES ('etag_open_review', 'legacy')")

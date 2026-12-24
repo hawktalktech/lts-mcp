@@ -749,9 +749,11 @@ def _collect_review_maps(
 
 
 def _validate_review_doc(doc: Any) -> None:
-    if not isinstance(doc, dict) or any(
-        key in doc and not isinstance(doc[key], dict) for key in ("flagged", "known", "confirmed")
-    ):
+    keys = ("flagged", "known", "confirmed")
+    # An empty object is a valid empty feed. An unrelated response must not clear cached flags.
+    if not isinstance(doc, dict) or (doc and not any(key in doc for key in keys)):
+        raise ValueError("invalid review maps")
+    if any(key in doc and not isinstance(doc[key], dict) for key in keys):
         raise ValueError("invalid review maps")
 
 

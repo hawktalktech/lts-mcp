@@ -1903,6 +1903,9 @@ def sync_corpus(
             raise ProblemPageError(f"{page}: invalid JSON response") from exc
         if not isinstance(data, dict) or not isinstance(data.get("items"), list):
             raise ProblemPageError(f"{page}: expected a JSON object with an items list")
+        for item in data["items"]:
+            if not isinstance(item, dict) or not isinstance(item.get("id"), str) or not item["id"]:
+                raise ProblemPageError(f"{page}: expected each item to have a nonempty string id")
         total_avail = data.get("total") if isinstance(data.get("total"), int) else None
         return page_offset, data["items"], total_avail
 
@@ -1956,10 +1959,13 @@ def sync_corpus(
             reviews_not_modified = False
             review_errors: list[str] = []
             meta_rows = [
-                ("last_sync", str(now)),
                 ("site", site),
                 ("stats_json", json.dumps(stats)),
             ]
+
+            if max_pages > 0:
+                # An empty page is a valid refresh. A metadata-only sync never requested one.
+                meta_rows.append(("last_sync", str(now)))
 
             if include_reviews:
                 # A 304 describes the review source, not coverage of newly inserted rows.

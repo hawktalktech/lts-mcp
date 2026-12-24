@@ -574,8 +574,23 @@ class LtsMcpTests(unittest.TestCase):
         step(600, [(None, "a", True), (None, "b", True)], "current", 600)
         step(23000, [], "last_known", 600, include_reviews=False)
 
+    def test_metadata_only_sync_preserves_problem_index_age(self):
+        with mock.patch.object(db_mod, "cached_live_get_json", return_value={"data": {}}), mock.patch.object(
+            db_mod, "http_get_json", return_value={"items": [], "total": 0}
+        ) as fetch:
+            for pages, now, expected in ((0, 100, None), (1, 200, 200), (0, 300, 200)):
+                with mock.patch.object(db_mod.time, "time", return_value=now):
+                    sync_corpus(db_path=self.db_path, max_pages=pages, include_reviews=False)
+                with closing(connect(self.db_path)) as conn:
+                    row = conn.execute("SELECT value FROM meta WHERE key='last_sync'").fetchone()
+                    self.assertEqual(int(row[0]) if row else None, expected)
+            fetch.assert_called_once()
+
     def test_malformed_problem_page_preserves_last_successful_sync(self):
-        for response in ({"total": 2}, {"items": {}, "total": 2}):
+        for response in (
+            {"total": 2}, {"items": {}, "total": 2}, {"items": [None]}, {"items": [{}]},
+            {"items": [{"id": ""}]}, {"items": [{"id": 1}]}, {"items": [{"id": "P.2"}, {}]},
+        ):
             with self.subTest(response=response), mock.patch.object(
                 db_mod, "cached_live_get_json", return_value={"data": {}}
             ):

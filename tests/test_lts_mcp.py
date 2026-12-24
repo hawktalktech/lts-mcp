@@ -5748,6 +5748,24 @@ The lemma below is prose, not a subgoal.
             cols = {row[1] for row in conn.execute("PRAGMA table_info(live_endpoint_cache)").fetchall()}
             self.assertEqual(cols, {"cache_key", "etag", "payload_json", "fetched_at"})
 
+    def test_short_json_read_preserves_cached_snapshot(self):
+        import http.client
+
+        url = "https://example.test/feed"
+        with closing(connect(self.db_path)) as conn, mock.patch("urllib.request.urlopen") as fetch:
+            response = fetch.return_value.__enter__.return_value
+            response.headers = {"ETag": "first"}
+            response.read.return_value = b'{"count":1}'
+            first = db_mod.cached_live_get_json(conn, "feed", url)
+            response.headers = {"ETag": "second"}
+            response.read.side_effect = http.client.IncompleteRead(b"partial")
+            fallback = db_mod.cached_live_get_json(conn, "feed", url, force_refresh=True)
+            self.assertEqual(fallback["status"], "stale_fallback")
+            self.assertTrue(fallback["stale"])
+            for key in ("data", "etag", "fetched_at"):
+                self.assertEqual(fallback[key], first[key])
+            self.assertEqual(fetch.call_count, 2)
+
     def test_cached_live_get_json_ttl_304_stale_and_stats_slimming(self):
         # 1. Direct unit test of cached_live_get_json: fresh -> TTL hit -> 304 -> stale fallback -> error
         with closing(connect(self.db_path)) as conn:

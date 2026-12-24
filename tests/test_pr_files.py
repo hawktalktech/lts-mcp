@@ -55,6 +55,25 @@ class CompetingFilesTests(unittest.TestCase):
             "proofs/P.R3.H1.lean", "reductions/P.R3.H1.R2.lean", "statements/P.R3.H1.lean"])
         self.assertNotIn("do not return this", str(result))
 
+    def test_short_gzip_read_keeps_other_inspections(self):
+        import gzip
+
+        from lts_mcp.db import http_get_json
+
+        def get(url, timeout):
+            if "/8/files?" in url:
+                with patch("urllib.request.urlopen") as fetch:
+                    response = fetch.return_value.__enter__.return_value
+                    response.headers = {"Content-Encoding": "gzip"}
+                    response.read.return_value = gzip.compress(b"[]")[:-4]
+                    return http_get_json(url, timeout=timeout)
+            return self.get(url, timeout)
+
+        result = self.check(get, pr_numbers=[7, 8, 9])
+        self.assertFalse(result["verified"])
+        self.assertEqual(result["unverified_pr_numbers"], [8])
+        self.assertEqual([pr["number"] for pr in result["competing_prs"]], [7, 9])
+
     def test_supplied_batch_without_search_hit(self):
         self.search = {"total_count": 0, "items": []}
         result = self.check(pr_numbers=[12])

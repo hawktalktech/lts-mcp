@@ -386,6 +386,16 @@ def http_get_json_conditional(
     max_bytes: int | None = None,
 ) -> tuple[Any, str | None, bool]:
     """GET JSON with optional If-None-Match ETag. Returns (data_or_None, etag, not_modified)."""
+    try:
+        return _fetch_json_conditional(url, etag, timeout, max_bytes)
+    except (http.client.IncompleteRead, EOFError, zlib.error) as exc:
+        # Let callers use their normal network failure paths without exposing partial bytes.
+        raise urllib.error.URLError("interrupted JSON response") from exc
+
+
+def _fetch_json_conditional(
+    url: str, etag: str | None, timeout: float, max_bytes: int | None
+) -> tuple[Any, str | None, bool]:
     if max_bytes is not None and max_bytes <= 0:
         raise ValueError(f"max_bytes must be positive (got {max_bytes})")
     base_headers = {

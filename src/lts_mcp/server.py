@@ -3125,7 +3125,7 @@ def _handle_tool_inner(
                 data, err = _safe_get_json(f"{site}/api/problems/{q_id}", timeout=10.0)
                 if err is not None:
                     item["live_error"] = err
-                elif not isinstance(data, dict):
+                elif not isinstance(data, dict) or data.get("id") != item["id"]:
                     item["live_error"] = "unexpected live problem response"
                 else:
                     item["source_ref"] = data.get("ref")

@@ -2026,6 +2026,34 @@ The lemma below is prose, not a subgoal.
             self.assertEqual(len(clamped), 20)
             self.assertEqual(clamped[0]["id"], "M.24")
 
+    def test_lts_review_next_requires_matching_live_id(self):
+        with closing(connect(self.db_path)) as conn:
+            upsert_problems(conn, [
+                {"id": pid, "title": pid, "kind": "open", "solved": True}
+                for pid in ("R.1", "R.2", "R.3")
+            ])
+
+        responses = [
+            {"id": "R.2", "proofFile": "proofs/R2.lean"},
+            {"ref": "unidentified"},
+            {"id": "R.3", "proofFile": "proofs/R3.lean"},
+        ]
+        with mock.patch.object(server_mod, "http_get_json", side_effect=responses):
+            result = dispatch_rpc(
+                {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "lts_review_next", "arguments": {}}},
+                self.db_path,
+                self.team_dir,
+            )
+        items = json.loads(result["result"]["content"][0]["text"])["items"]
+        self.assertEqual([item["id"] for item in items], ["R.1", "R.2", "R.3"])
+        for item in items[:2]:
+            with self.subTest(problem=item["id"]):
+                self.assertEqual(item.get("live_error"), "unexpected live problem response")
+                for key in ("source_ref", "lean", "statement", "module", "proofFile", "solution"):
+                    self.assertNotIn(key, item)
+        self.assertNotIn("live_error", items[2])
+        self.assertEqual(items[2]["proofFile"], "proofs/R3.lean")
+
     def test_lts_review_next_live_enrichment_empty_hint_and_errors(self):
         # Empty DB returns count=0, hint, review_form_url, and checklist without HTTP calls
         with mock.patch.object(server_mod, "http_get_json", side_effect=AssertionError("no HTTP on empty")):

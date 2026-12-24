@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import io
 import json
 import os
@@ -13,6 +14,7 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
@@ -2067,6 +2069,31 @@ The lemma below is prose, not a subgoal.
             clamped = query_review_candidates(conn, source="Bulk", limit=99)
             self.assertEqual(len(clamped), 20)
             self.assertEqual(clamped[0]["id"], "M.24")
+
+    def test_review_next_continues_after_interrupted_live_body(self):
+        with closing(connect(self.db_path)) as conn:
+            upsert_problems(conn, [
+                {"id": pid, "title": pid, "kind": "open", "solved": True}
+                for pid in ("R.1", "R.2", "R.3")
+            ])
+
+        for error in (http.client.IncompleteRead(b"partial", 8), EOFError(), zlib.error()):
+            responses = [
+                {"id": "R.1", "ref": "first"},
+                error,
+                {"id": "R.3", "ref": "last"},
+            ]
+            with self.subTest(error=type(error).__name__), mock.patch.object(
+                server_mod, "http_get_json", side_effect=responses
+            ) as fetch:
+                result = server_mod.handle_tool("lts_review_next", {}, db_path=self.db_path)
+                self.assertEqual(fetch.call_count, 3)
+                first, middle, last = result["items"]
+                self.assertEqual(first["source_ref"], "first")
+                self.assertEqual(middle["id"], "R.2")
+                self.assertEqual(middle["live_error"], "incomplete or invalid response body")
+                self.assertNotIn("source_ref", middle)
+                self.assertEqual(last["source_ref"], "last")
 
     def test_lts_review_next_requires_matching_live_id(self):
         with closing(connect(self.db_path)) as conn:

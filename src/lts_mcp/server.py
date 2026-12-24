@@ -6,6 +6,7 @@ import argparse
 import base64
 import binascii
 import hashlib
+import http.client
 import inspect
 import json
 import logging
@@ -20,6 +21,7 @@ import time
 import urllib.error
 import urllib.parse
 import warnings
+import zlib
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
@@ -1317,6 +1319,8 @@ def _safe_get_json(url: str, timeout: float = 10.0) -> tuple[Any, str | None]:
             return None, str(e)
         finally:
             e.close()
+    except (http.client.IncompleteRead, EOFError, zlib.error):
+        return None, "incomplete or invalid response body"
     except (urllib.error.URLError, ValueError, OSError) as e:
         return None, str(e)
 

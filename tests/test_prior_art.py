@@ -181,10 +181,38 @@ class PriorArtTests(unittest.TestCase):
         def boom(url):
             raise OSError("network down")
 
+        path = self.mirror_dir / "mirrors.json"
+        data = json.loads(path.read_text())
+        data["refreshed_at"] = 100
+        path.write_text(json.dumps(data))
         result = refresh_mirrors(mirror_dir=self.mirror_dir, fetch=boom)
         self.assertFalse(result["ok"])
         self.assertGreater(result["records"], 0)  # stale + drop-in preserved
         self.assertEqual(self.check(source_id="erdos-530")["collision"], "confirmed")
+        self.assertEqual(result["refreshed_at"], 100)
+        self.assertTrue(mirror_status(self.mirror_dir)["stale"])
+        retry = auto_refresh_mirrors(self.mirror_dir, fetch=self.fetch)
+        self.assertTrue(retry["refreshed"])
+        self.assertFalse(retry["status"]["stale"])
+
+    def test_mirror_distinguishes_wrong_shape_from_empty_feeds(self):
+        def fetch(url):
+            if "open_review" in url or "solved-elsewhere" in url:
+                return json.dumps(doc)
+            return self.fetch(url)
+
+        for doc in ({"notice": 1}, {"known": [], "reports": []}):
+            with self.subTest(doc=doc):
+                result = refresh_mirrors(self.mirror_dir, fetch=fetch)
+                self.assertEqual(set(result["errors"]), {"lts-open-review", "lts-solved-elsewhere"})
+                self.assertEqual(result["sources"]["lts-open-review"], 2)
+                self.assertEqual(result["sources"]["lts-solved-elsewhere"], 1)
+
+        doc = {"known": {}, "reports": {}}
+        result = refresh_mirrors(self.mirror_dir, fetch=fetch)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["sources"]["lts-open-review"], 0)
+        self.assertEqual(result["sources"]["lts-solved-elsewhere"], 0)
 
     def test_parsers(self):
         recs = parse_erdos_yaml(ERDOS_YAML)
